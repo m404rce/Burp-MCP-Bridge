@@ -4,9 +4,8 @@ Burp MCP Bridge - one-shot installer.
 
 Running `python install.py` sets up everything a new user needs:
 
-1. Downloads the official PortSwigger MCP stdio proxy (mcp-proxy-all.jar)
-   from the PortSwigger/mcp-server repository (pinned commit + SHA-256
-   checksum verification, with automatic retries for flaky connections).
+1. Installs the official PortSwigger MCP stdio proxy (mcp-proxy-all.jar),
+   kept in step with the MCP Server extension published on the Burp BApp Store.
 2. Installs the bridge script + proxy jar into ~/.burp-mcp/  (the home
    directory is resolved by Python, so this works on Windows, macOS and
    Linux without hardcoding any paths).
@@ -19,35 +18,60 @@ After this, any Freebuff session can use the `burp-mcp` skill from any
 workspace folder, connecting to the local Burp MCP Server on
 127.0.0.1:9876.
 
+STAYING IN SYNC WITH THE OFFICIAL EXTENSION
+-------------------------------------------
+The user is expected to install MCP Server from Burp's BApp Store and let it
+update itself, so this installer follows the official release channel:
+
+1. It reads the BApp Store page, resolves the current release serial, and
+   downloads that .bapp. The archive embeds the exact mcp-proxy-all.jar
+   PortSwigger shipped with that extension release; it is extracted and
+   installed, so proxy and extension always stay in step.
+2. If the BApp Store page or the download is unreachable (or its layout
+   changed), it falls back to libs/mcp-proxy-all.jar on the repository's
+   main branch and says so.
+
+`python install.py --pinned` keeps the old, fully reproducible behaviour:
+download one specific verified commit and enforce its SHA-256, failing loudly
+on any mismatch. Use it to reproduce a known-good build.
+
+Whatever channel is used, the installed version and checksum are recorded in
+~/.burp-mcp/proxy.installed.json so an update is never silent.
+
 The proxy jar is a third-party artifact (PortSwigger, GPL-3.0). This project
 does NOT redistribute it - the installer only downloads it from the official
-source.
-
-VERSION PINNING
----------------
-This bridge is tested against ONE exact proxy build. The URL below is pinned
-to the specific repo commit whose libs/mcp-proxy-all.jar we verified, and the
-checksum locks the exact bytes. The installer will never install another
-build silently: if PortSwigger changes the proxy, this installer fails loudly
-until the pinned version and checksum are updated.
-
-To update: download the new proxy, test it with burp_mcp_bridge.py, then
-bump PROXY_COMMIT and EXPECTED_SHA256 below.
+sources.
 """
 
 import hashlib
+import json
 import os
 import pathlib
+import re
 import shutil
 import sys
+import tempfile
 import time
 import urllib.request
+import zipfile
 
 JAR_NAME = "mcp-proxy-all.jar"
-# Pinned to the exact commit we verified (PortSwigger/mcp-server main, 2026-05-26).
+USER_AGENT = "Mozilla/5.0 (compatible; burp-mcp-bridge-installer)"
+
+# Official release channel: the "MCP Server" BApp from the Burp BApp Store.
+# The download URL carries a release serial that changes with every release,
+# so it is resolved from the BApp Store page instead of being hardcoded.
+BAPP_UUID = "9952290f04ed4f628e624d0aa9dccebc"
+BAPP_STORE = f"https://portswigger.net/bappstore/{BAPP_UUID}"
+BAPP_DOWNLOAD = f"https://portswigger.net/bappstore/bapps/download/{BAPP_UUID}"
+
+# Fallback channel: the proxy jar committed on PortSwigger's main branch.
+MAIN_URL = f"https://raw.githubusercontent.com/PortSwigger/mcp-server/main/libs/{JAR_NAME}"
+
+# Reproducible channel (--pinned). Pinned to the exact commit we verified
+# (PortSwigger/mcp-server main, 2026-05-26), checksum verified 2026-08-04.
 PROXY_COMMIT = "5f76126409780ecba2b766c7f7388f465c5b5f94"
-URL = f"https://github.com/PortSwigger/mcp-server/raw/{PROXY_COMMIT}/libs/{JAR_NAME}"
-# SHA-256 of the pinned proxy jar (verified 2026-08-04).
+PINNED_URL = f"https://github.com/PortSwigger/mcp-server/raw/{PROXY_COMMIT}/libs/{JAR_NAME}"
 EXPECTED_SHA256 = "b376b860f114f67e8301e50b06760f1edd23dd99e860c3646cbeac144ce7821a"
 
 # Retry policy for flaky connections.
@@ -59,6 +83,7 @@ HOME = pathlib.Path.home()
 BURP_DIR = HOME / ".burp-mcp"
 BRIDGE_DST = BURP_DIR / "burp_mcp_bridge.py"
 JAR_PATH = BURP_DIR / JAR_NAME
+META_PATH = BURP_DIR / "proxy.installed.json"
 SKILL_DIR = HOME / ".agents" / "skills" / "burp-mcp"
 SKILL_PATH = SKILL_DIR / "SKILL.md"
 
@@ -84,11 +109,11 @@ def sha256_of(path):
     return h.hexdigest()
 
 
-def download(url, dest):
+def download(url, dest, timeout=120):
     tmp = str(dest) + ".part"
-    req = urllib.request.Request(url, headers={"User-Agent": "burp-mcp-bridge-installer"})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, "wb") as out:
+        with urllib.request.urlopen(req, timeout=timeout) as resp, open(tmp, "wb") as out:
             shutil.copyfileobj(resp, out)
     except Exception:
         if os.path.exists(tmp):
@@ -97,10 +122,10 @@ def download(url, dest):
     os.replace(tmp, dest)
 
 
-def download_with_retries(url, dest):
+def download_with_retries(url, dest, label="proxy"):
     last_err = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        print(f"[*] Downloading proxy from {url} (attempt {attempt}/{MAX_ATTEMPTS})", flush=True)
+        print(f"[*] Downloading {label} from {url} (attempt {attempt}/{MAX_ATTEMPTS})", flush=True)
         try:
             download(url, dest)
             return
@@ -113,6 +138,142 @@ def download_with_retries(url, dest):
                 print(f"[!] Retrying in {RETRY_DELAY_SECONDS} seconds...", file=sys.stderr)
                 time.sleep(RETRY_DELAY_SECONDS)
     raise last_err
+
+
+def fetch_text(url, timeout=60):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def resolve_bapp_serial():
+    """Return the release serial of the current MCP Server BApp."""
+    page = fetch_text(BAPP_STORE)
+    match = re.search(r"bapps/download/%s/(\d+)" % re.escape(BAPP_UUID), page)
+    if not match:
+        raise RuntimeError("could not find the current download link on the BApp Store page")
+    return int(match.group(1))
+
+
+def parse_manifest(text):
+    """Parse a BappManifest.bmf ("Key: Value" lines) into a dict."""
+    info = {}
+    for line in text.splitlines():
+        if ":" in line:
+            key, value = line.split(":", 1)
+            info[key.strip().lower()] = value.strip()
+    return info
+
+
+def proxy_from_bapp(dest, workdir, serial):
+    """Install the proxy jar embedded in the current official MCP Server release."""
+    print(f"[*] Latest MCP Server release on the BApp Store: serial {serial}", flush=True)
+    bapp_path = workdir / "mcp-server.bapp"
+    download_with_retries(f"{BAPP_DOWNLOAD}/{serial}", bapp_path, label="MCP Server BApp")
+
+    with zipfile.ZipFile(bapp_path) as bapp:
+        names = bapp.namelist()
+        manifest_name = next((n for n in names if n.endswith(".bmf")), None)
+        extension_name = next((n for n in names if n.endswith(".jar")), None)
+        if not extension_name:
+            raise RuntimeError("no extension jar found inside the .bapp")
+        info = parse_manifest(bapp.read(manifest_name).decode("utf-8", "replace")) if manifest_name else {}
+        bapp.extract(extension_name, workdir)
+
+    with zipfile.ZipFile(workdir / extension_name) as extension:
+        member = next((n for n in extension.namelist() if n.rsplit("/", 1)[-1] == JAR_NAME), None)
+        if not member:
+            raise RuntimeError(f"{JAR_NAME} is not embedded in {extension_name}")
+        data = extension.read(member)
+
+    dest.write_bytes(data)
+    return {
+        "channel": "bapp",
+        "extension_version": info.get("screenversion", "unknown"),
+        "bapp_serial": serial,
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+
+
+def proxy_from_main(dest):
+    """Install the proxy jar committed on PortSwigger's main branch."""
+    download_with_retries(MAIN_URL, dest, label="proxy jar (GitHub main)")
+    return {
+        "channel": "github-main",
+        "extension_version": "unknown",
+        "bapp_serial": None,
+        "sha256": sha256_of(dest),
+    }
+
+
+def proxy_pinned(dest):
+    """Install the exact verified proxy build (fully reproducible)."""
+    if dest.is_file() and sha256_of(dest) == EXPECTED_SHA256:
+        print(f"[+] {JAR_NAME} already present and verified against the pinned checksum.", flush=True)
+    else:
+        download_with_retries(PINNED_URL, dest, label="pinned proxy jar")
+        actual = sha256_of(dest)
+        if actual != EXPECTED_SHA256:
+            dest.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"checksum mismatch (got {actual}, expected {EXPECTED_SHA256}); file removed"
+            )
+    return {
+        "channel": "pinned",
+        "extension_version": "pinned commit " + PROXY_COMMIT[:7],
+        "bapp_serial": None,
+        "sha256": EXPECTED_SHA256,
+    }
+
+
+def read_meta():
+    try:
+        return json.loads(META_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def write_meta(meta):
+    record = dict(meta)
+    record["installed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    META_PATH.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+
+def latest_proxy(dest, workdir):
+    """Keep the proxy in step with the official MCP Server release."""
+    previous = read_meta()
+    try:
+        serial = resolve_bapp_serial()
+    except Exception as e:
+        print(f"[!] Could not query the BApp Store: {e}", file=sys.stderr)
+        print("[!] Falling back to PortSwigger's main branch.", file=sys.stderr)
+        return proxy_from_main(dest)
+
+    if (dest.is_file()
+            and previous.get("bapp_serial") == serial
+            and previous.get("sha256") == sha256_of(dest)):
+        print(f"[+] Proxy already in sync with MCP Server release serial {serial}.", flush=True)
+        return previous
+
+    try:
+        return proxy_from_bapp(dest, workdir, serial)
+    except Exception as e:
+        print(f"[!] Could not install from the BApp Store: {e}", file=sys.stderr)
+        print("[!] Falling back to PortSwigger's main branch.", file=sys.stderr)
+        return proxy_from_main(dest)
+
+
+def report(meta):
+    if meta["channel"] == "bapp":
+        print(f"[+] Proxy installed from MCP Server {meta['extension_version']} "
+              f"(BApp release {meta['bapp_serial']}).", flush=True)
+    elif meta["channel"] == "github-main":
+        print("[!] Proxy installed from PortSwigger's main branch, not from a BApp Store release.", file=sys.stderr)
+        print("[!] It may be newer than the MCP Server version installed in Burp.", file=sys.stderr)
+    else:
+        print(f"[+] Proxy installed from the pinned commit {PROXY_COMMIT[:7]}.", flush=True)
+    print(f"    - SHA-256: {meta['sha256']}", flush=True)
+    print(f"    - Record:  {META_PATH}", flush=True)
 
 
 def install_skill():
@@ -130,6 +291,8 @@ def install_skill():
 
 
 def main():
+    pinned = "--pinned" in sys.argv[1:]
+
     if not shutil.which("java"):
         print("[!] Java not found in PATH. The bridge needs Java to run the proxy jar.", file=sys.stderr)
         sys.exit(1)
@@ -140,24 +303,18 @@ def main():
     print(f"[*] Installing into: {BURP_DIR}", flush=True)
     BURP_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 1) Proxy jar (pinned + checksum verified).
-    if JAR_PATH.is_file() and sha256_of(JAR_PATH) == EXPECTED_SHA256:
-        print(f"[+] {JAR_NAME} already present and verified. Nothing to do.", flush=True)
-    else:
-        if JAR_PATH.is_file():
-            print(f"[!] Existing {JAR_NAME} does not match the expected checksum; re-downloading.", flush=True)
+    # 1) Proxy jar (official release by default, or the pinned build).
+    with tempfile.TemporaryDirectory() as tmp:
+        workdir = pathlib.Path(tmp)
         try:
-            download_with_retries(URL, JAR_PATH)
+            meta = proxy_pinned(JAR_PATH) if pinned else latest_proxy(JAR_PATH, workdir)
         except Exception as e:
-            print(f"[!] Download failed after {MAX_ATTEMPTS} attempts: {e}", file=sys.stderr)
-            print("[!] Check your internet connection and try again.", file=sys.stderr)
+            print(f"[!] Cannot install the proxy jar: {e}", file=sys.stderr)
+            if not pinned:
+                print("[!] Check your internet connection and try again.", file=sys.stderr)
             sys.exit(1)
-        actual = sha256_of(JAR_PATH)
-        if actual != EXPECTED_SHA256:
-            JAR_PATH.unlink(missing_ok=True)
-            print(f"[!] Checksum mismatch (got {actual}, expected {EXPECTED_SHA256}). File removed.", file=sys.stderr)
-            sys.exit(1)
-        print(f"[+] Installed {JAR_NAME} ({JAR_PATH.stat().st_size} bytes) with valid checksum.", flush=True)
+        write_meta(meta)
+        report(meta)
 
     # 2) Bridge script.
     shutil.copy2(BRIDGE_SRC, BRIDGE_DST)

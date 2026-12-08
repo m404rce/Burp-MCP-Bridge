@@ -103,7 +103,9 @@ class MCPClient:
             "clientInfo": {"name": "codebuff-burp", "version": "1.0.0"}
         })
         si = r.get("serverInfo", {})
-        print(f"[+] Initialized: {si.get('name','?')} v{si.get('version','?')}", flush=True)
+        # serverInfo.version is hardcoded by PortSwigger and stays at 1.1.2 even
+        # in later extension releases, so it does NOT identify the installed BApp.
+        print(f"[+] Initialized: {si.get('name','?')} (extension reports v{si.get('version','?')})", flush=True)
         print(f"[+] Protocol: {r.get('protocolVersion','?')}", flush=True)
         self._send("notifications/initialized", mid=0)
         return r

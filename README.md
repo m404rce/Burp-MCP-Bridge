@@ -49,7 +49,7 @@ A new user gets from zero to "Freebuff driving Burp" in 5 minutes:
    python install.py
    ```
 
-   This downloads the official proxy jar (checksum-verified), installs the bridge + skill globally into `~/.burp-mcp/` and `~/.agents/skills/`, and **writes the correct path for your machine automatically**. That's it — nothing else to configure.
+   This downloads the proxy jar that ships with the latest official **MCP Server** release, installs the bridge + skill globally into `~/.burp-mcp/` and `~/.agents/skills/`, and **writes the correct path for your machine automatically**. That's it — nothing else to configure.
 4. **Open Burp Suite** with the MCP Server extension running (see [Burp Suite setup](#burp-suite-setup)).
 5. **Start Freebuff in any folder** (your bug bounty folder, your docs, anywhere) and simply ask, e.g.: *"help me with the Burp session I have open"*. The agent loads the `burp-mcp` skill and drives Burp for you.
 
@@ -80,7 +80,7 @@ python install.py
 
 `python install.py` does everything automatically:
 
-1. **Downloads** the official PortSwigger proxy `mcp-proxy-all.jar` (pinned commit + SHA-256 checksum, with retries for flaky connections).
+1. **Downloads** the official PortSwigger proxy `mcp-proxy-all.jar`, extracted from the latest **MCP Server** release on the Burp BApp Store (with retries for flaky connections; if the BApp Store is unreachable it falls back to PortSwigger's `main` branch).
 2. **Installs** the bridge + proxy into `~/.burp-mcp/` (your home directory — resolved automatically by Python, works on Windows, macOS and Linux).
 3. **Installs the global skill** `burp-mcp` into `~/.agents/skills/burp-mcp/SKILL.md`, with the resolved path already written inside — no paths to type, nothing to configure.
 
@@ -88,7 +88,9 @@ That's it. From then on, any Freebuff session can use the skill from any folder 
 
 > **Tip:** if Freebuff was already running when you ran the installer, restart it once so it picks up the new skill.
 
-> **Version pinning:** the installer always fetches the **exact proxy build this bridge was tested with** (pinned commit + checksum) — never a silent "latest". If PortSwigger ships a new proxy, the installer fails loudly until the new build is verified and the pinned version in `install.py` is updated.
+> **Staying in sync with the official extension:** the installer installs the proxy that PortSwigger **embeds in the current MCP Server release**, so the proxy and your extension stay in step — there is no need to disable Burp's automatic BApp updates. Re-run `python install.py` whenever you want the proxy to catch up with the latest release; the installed version and SHA-256 are recorded in `~/.burp-mcp/proxy.installed.json`, so an update is never silent.
+>
+> Need a byte-for-byte reproducible build instead? `python install.py --pinned` installs the exact commit this bridge was verified against and enforces its SHA-256, failing loudly on any mismatch.
 
 > **Note:** `mcp-proxy-all.jar` is a third-party artifact (PortSwigger, GPL-3.0). This project does **not** redistribute it — it only downloads it from the official source. The skill tells the agent to run the bridge from `~/.burp-mcp/burp_mcp_bridge.py`, which looks for the jar right next to itself.
 
@@ -178,6 +180,8 @@ The skill actually contains the **full resolved paths** — the exact Python int
 1. In Burp Suite, install the **MCP Server** extension (BApp Store → "MCP Server").
 2. Make sure the extension is running and listening on `http://127.0.0.1:9876`.
 
+The extension can update itself from the BApp Store, and that is fine: re-run `python install.py` and the proxy will match the new release.
+
 > **Note:** by default the MCP server has **no authentication configured** and only listens on localhost. Do not expose port `9876` to other networks.
 
 ## Available tools
@@ -197,7 +201,9 @@ The Burp MCP Server exposes tools for:
 - **Control** — `set_task_execution_engine_state`, `set_proxy_intercept_state`
 - **Editor** — `get_active_editor_contents`, `set_active_editor_contents`
 
-Run `list-tools` to see every tool with its full parameter schema (the exact set depends on your MCP Server extension version — this bridge was verified against v1.1.2 with 27 tools).
+Run `list-tools` to see every tool with its full parameter schema (the exact set depends on your MCP Server extension version — verified with the 1.4.0 release, which exposes 27 tools).
+
+> **Note on the reported version:** the `initialize` output shows the version the extension *declares* (`serverInfo.version`). PortSwigger leaves that value at `1.1.2` even in later releases, so it does **not** identify your installed BApp — check **Extensions → Installed** in Burp for the real version.
 
 ## CLI usage
 
