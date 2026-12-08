@@ -33,7 +33,7 @@ A new user gets from zero to "Freebuff driving Burp" in 5 minutes:
 3. **Install this bridge** — clone it, then run the installer for your OS:
 
    ```bash
-   git clone https://github.com/err0x420/Burp-MCP-Bridge
+   git clone https://github.com/m404rce/Burp-MCP-Bridge
    cd Burp-MCP-Bridge
    ```
 
@@ -62,7 +62,7 @@ A new user gets from zero to "Freebuff driving Burp" in 5 minutes:
 Clone the repository, then run the installer for your OS:
 
 ```bash
-git clone https://github.com/err0x420/Burp-MCP-Bridge
+git clone https://github.com/m404rce/Burp-MCP-Bridge
 cd Burp-MCP-Bridge
 ```
 
@@ -99,7 +99,7 @@ Running Freebuff inside **Kali (WSL2)** while Burp Suite lives on your **Windows
 1. **Install the bridge inside Kali as usual** (you need Python 3 and Java inside Kali, see [Requirements](#requirements)):
 
    ```bash
-   git clone https://github.com/err0x420/Burp-MCP-Bridge
+   git clone https://github.com/m404rce/Burp-MCP-Bridge
    cd Burp-MCP-Bridge
    python3 install.py
    ```
@@ -317,7 +317,7 @@ That's it. The installer never touches your `PATH`, environment variables, the W
 
 ## License
 
-© 2026 err0x420. Licensed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International** license ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)).
+© 2026 m404rce. Licensed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International** license ([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)).
 
 - **Free to use, copy, modify and share** — for any **non-commercial** purpose.
 - **Attribution required** — you must give credit to the original author.
