@@ -5,6 +5,9 @@ mcp-proxy-all.jar
 # Notas privadas - NUNCA hacer commit de esto
 marC_notas_privadas.md
 
+# Freebuff agent metadata (local, per-workspace)
+.freebuff/
+
 # Python
 __pycache__/
 *.py[cod]
