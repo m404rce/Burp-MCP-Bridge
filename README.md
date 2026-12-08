@@ -86,6 +86,28 @@ python install.py
 
 That's it. From then on, any Freebuff session can use the skill from any folder — see [Usage](#usage).
 
+### Updating
+
+To update, just run the installer again — there is **no need to uninstall first**. It overwrites the proxy jar, the bridge and the skill in place, and only re-downloads the proxy when the official MCP Server release has changed.
+
+**Linux / macOS:**
+
+```bash
+cd Burp-MCP-Bridge
+git pull
+python3 install.py
+```
+
+**Windows (PowerShell, cmd or Git Bash):**
+
+```powershell
+cd Burp-MCP-Bridge
+git pull
+python install.py
+```
+
+On Windows, close any Freebuff session that is currently using the bridge before updating, and restart Freebuff afterwards so it reloads the skill (the same applies on Linux/macOS).
+
 > **Tip:** if Freebuff was already running when you ran the installer, restart it once so it picks up the new skill.
 
 > **Staying in sync with the official extension:** the installer installs the proxy that PortSwigger **embeds in the current MCP Server release**, so the proxy and your extension stay in step — there is no need to disable Burp's automatic BApp updates. Re-run `python install.py` whenever you want the proxy to catch up with the latest release; the installed version and SHA-256 are recorded in `~/.burp-mcp/proxy.installed.json`, so an update is never silent.
